@@ -1,0 +1,323 @@
+{
+  "components": [
+    {
+      "id": "clw6tbfq49736bpn4zcadcv4t",
+      "name": "Autorizadores de NF-e",
+      "description": "",
+      "status": "OPERATIONAL",
+      "order": 15,
+      "isParent": true,
+      "children": [
+        {
+          "id": "clw6teofu13428bin46j2zwzuh",
+          "name": "MG",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 25,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6tf4md14331bin41n3vvcd8",
+          "name": "MS",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 28,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6thy6t19887bpn49oqy5j2z",
+          "name": "SVAN",
+          "description": "MA",
+          "status": "OPERATIONAL",
+          "order": 44,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6tg05w15279bin4gif2zlkj",
+          "name": "PE",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 34,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6tcaip10636bpn44kpsm7ym",
+          "name": "AM",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 19,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6the4y18809bpn4kbrwur2p",
+          "name": "SP",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 41,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6tdx8412659bin4cdlsxmkd",
+          "name": "GO",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 23,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6tg8tv17119bpn4yaehpp9t",
+          "name": "PR",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 35,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6tfm9d14820bin4oi12g9yi",
+          "name": "MT",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 31,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6tdcky11795bin4lh1nbpx3",
+          "name": "BA",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 21,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6ti7ce19084bin4ru9qdcv7",
+          "name": "SVRS",
+          "description": "AC, AL, AP, CE, DF, ES, PA, PB, PI, RJ, RN, RO, RR, SC, SE, TO",
+          "status": "OPERATIONAL",
+          "order": 45,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6tgulr17857bpn4xghwabu1",
+          "name": "RS",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 38,
+          "isParent": false,
+          "children": []
+        }
+      ]
+    },
+    {
+      "id": "clw6tboy39938bpn4uchgdshf",
+      "name": "Autorizadores de NFC-e",
+      "description": "",
+      "status": "OPERATIONAL",
+      "order": 16,
+      "isParent": true,
+      "children": [
+        {
+          "id": "clw6thgoi19040bpn4blnk7vnw",
+          "name": "SP",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 42,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6tf7zb15948bpn4g06ffv5r",
+          "name": "MS",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 29,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6tia9k19306bin4hdlaajgg",
+          "name": "SVRS",
+          "description": "AC, AL, AP, BA, DF, ES, MA, PA, PB, PE, PI, RJ, RN, RO, RR, SE, TO",
+          "status": "OPERATIONAL",
+          "order": 46,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6tdlui13564bpn4a77cf2bj",
+          "name": "CE",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 22,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6tgxgq17014bin4af4oie2o",
+          "name": "RS",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 39,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6tgbge15796bin4wayhd1od",
+          "name": "PR",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 36,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6tcfeq9910bin4hyyuuz0d",
+          "name": "AM",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 20,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6te0sm12776bin4x1vyx84n",
+          "name": "GO",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 24,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6teqxi15087bpn4qgcnc0eb",
+          "name": "MG",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 26,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6tfopi16320bpn4jcja6rgp",
+          "name": "MT",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 32,
+          "isParent": false,
+          "children": []
+        }
+      ]
+    },
+    {
+      "id": "clw6tbux99357bin4y3rg5fnw",
+      "name": "Autorizadores de CT-e",
+      "description": "",
+      "status": "OPERATIONAL",
+      "order": 17,
+      "isParent": true,
+      "children": [
+        {
+          "id": "clw6tggag15972bin4oxy3vll7",
+          "name": "PR",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 37,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6tioeb21813bpn4c3o4iush",
+          "name": "SVSP",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 49,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6tetzv15610bpn48b7iozl5",
+          "name": "MG",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 27,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6tfazo16065bpn4y0y0aqqe",
+          "name": "MS",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 30,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6tidlv20708bpn4ctxw6wab",
+          "name": "SVRS",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 47,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6thjrg17922bin436ftjicl",
+          "name": "SP",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 43,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6th1ns18459bpn41bxgcitx",
+          "name": "RS",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 40,
+          "isParent": false,
+          "children": []
+        },
+        {
+          "id": "clw6tfru615056bin4hrmq3xz1",
+          "name": "MT",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 33,
+          "isParent": false,
+          "children": []
+        }
+      ]
+    },
+    {
+      "id": "clw6tbzfj10169bpn4ie5xuf4a",
+      "name": "Autorizadores de MDF-e",
+      "description": "",
+      "status": "OPERATIONAL",
+      "order": 18,
+      "isParent": true,
+      "children": [
+        {
+          "id": "clw6tiggs19698bin49iza5yiu",
+          "name": "SVRS",
+          "description": "",
+          "status": "OPERATIONAL",
+          "order": 48,
+          "isParent": false,
+          "children": []
+        }
+      ]
+    }
+  ]
+}

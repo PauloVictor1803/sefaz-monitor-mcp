@@ -909,9 +909,9 @@
                 <a href="#customizacao">Customização</a>
                 <a href="/docs">Docs</a>
                 <a href="#" id="linkRepoHeader" target="_blank" rel="noopener">GitHub</a>
-                <div class="status-badge-static" id="headerStatusBadge">
+                <div class="status-badge-static warning" id="headerStatusBadge">
                     <span class="status-dot-static"></span>
-                    <span id="headerStatusText">SEFAZ OPERACIONAL</span>
+                    <span id="headerStatusText">CONSULTANDO MONITOR</span>
                 </div>
             </div>
         </div>
@@ -956,7 +956,7 @@
                     </svg>
                 </div>
                 <div class="metric-details">
-                    <div class="metric-val" id="metricStatusGlobal">OPERACIONAL</div>
+                    <div class="metric-val" id="metricStatusGlobal">Consultando</div>
                     <div class="metric-label">Status Global</div>
                 </div>
             </div>
@@ -1401,10 +1401,12 @@
                 const res = await fetch('/api/status');
                 const data = await res.json();
 
+                if (!res.ok) throw new Error('Falha ao consultar o monitor');
                 const isOp = data.statusGeral === 'OPERACIONAL';
+                const isUnknown = data.statusGeral === 'DESCONHECIDO';
                 const elStatus = document.getElementById('metricStatusGlobal');
                 elStatus.innerText = isOp ? 'OPERACIONAL' : data.statusGeralRotulo;
-                elStatus.style.color = isOp ? '#34d399' : '#f87171';
+                elStatus.style.color = isOp ? '#34d399' : (isUnknown ? '#fbbf24' : '#f87171');
 
                 document.getElementById('metricIncidentesAtivos').innerText = data.totalIncidentesAtivos;
 
@@ -1414,6 +1416,12 @@
                 if (isOp) {
                     headerBadge.className = 'status-badge-static';
                     headerText.innerText = 'SEFAZ OPERACIONAL';
+                } else if (isUnknown) {
+                    headerBadge.className = 'status-badge-static warning';
+                    headerText.innerText = 'DADOS INCOMPLETOS';
+                } else if (data.statusGeral === 'MANUTENCAO') {
+                    headerBadge.className = 'status-badge-static warning';
+                    headerText.innerText = 'SEFAZ EM MANUTENÇÃO';
                 } else if (data.statusGeral === 'DEGRADADO' || data.statusGeral === 'PARCIAL') {
                     headerBadge.className = 'status-badge-static warning';
                     headerText.innerText = 'SEFAZ INSTÁVEL';
@@ -1422,12 +1430,18 @@
                     headerText.innerText = 'SEFAZ OFFLINE';
                 }
 
-                document.getElementById('lblUltimaAtt').innerText = `Atualizado às ${new Date().toLocaleTimeString('pt-BR')}`;
+                document.getElementById('lblUltimaAtt').innerText = data.atualizadoEm
+                    ? `Dados consultados em ${new Date(data.atualizadoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}${data.dadosDesatualizados ? ' (cache desatualizado)' : ''}`
+                    : 'Horário da coleta indisponível';
 
                 renderizarIncidentes(data);
                 await carregarEstados();
             } catch (err) {
                 console.error('Erro ao buscar status:', err);
+                document.getElementById('headerStatusBadge').className = 'status-badge-static warning';
+                document.getElementById('headerStatusText').innerText = 'MONITOR INDISPONÍVEL';
+                document.getElementById('metricStatusGlobal').innerText = 'Indisponível';
+                document.getElementById('lblUltimaAtt').innerText = 'Não foi possível atualizar os dados';
             }
         }
 
@@ -1546,7 +1560,7 @@
                         </div>
                         <div class="authorizer-tag">
                             <span>${e.autorizador}</span>
-                            <span style="color: var(--text-subtle);">${e.tipoAutorizador === 'PROPRIO' ? 'Próprio' : 'Virtual'}</span>
+                            <span style="color: var(--text-subtle);">${e.tipoAutorizador === 'PROPRIO' ? 'Próprio' : (e.tipoAutorizador === 'DESCONHECIDO' ? 'Não identificado' : 'Virtual')}</span>
                         </div>
                     </div>
                 `;
