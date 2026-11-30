@@ -7,6 +7,18 @@
 const SUMMARY_URL = 'https://monitorsefaz.webmaniabr.com/v3/summary.json';
 const COMPONENTS_URL = 'https://monitorsefaz.webmaniabr.com/v3/components.json';
 
+// Complementa descrições ausentes da Webmania; não fornece status estático.
+// Relações oficiais verificadas em 30/11/2026:
+// CT-e: https://www.cte.fazenda.gov.br/portal/webServices.aspx
+// NFC-e SC: https://www.sef.sc.gov.br/api-portal/Documento/ver/1398?origem=legado
+const UFS_VIRTUAIS = {
+    NFCE: { SVRS: ['SC'] },
+    CTE: {
+        SVSP: ['AP', 'PE', 'RR'],
+        SVRS: ['AC', 'AL', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'PA', 'PB', 'PI', 'RJ', 'RN', 'RO', 'SC', 'SE', 'TO']
+    }
+};
+
 // Dicionário dos 27 Estados do Brasil
 export const ESTADOS_BRASIL = {
     'AC': { nome: 'Acre', regiao: 'Norte' },
@@ -95,7 +107,7 @@ export function formatarStatus(statusRaw) {
         case 'MAINTENANCE':
             return { codigo: 'MANUTENCAO', rotulo: 'Em Manutenção', emoji: '🔵', classe: 'maintenance' };
         default:
-            return { codigo: s || 'DESCONHECIDO', rotulo: s || 'Desconhecido', emoji: '⚪', classe: 'unknown' };
+            return { codigo: 'DESCONHECIDO', rotulo: 'Não identificado', emoji: '⚪', classe: 'unknown' };
     }
 }
 
@@ -117,8 +129,37 @@ export function formatarDataHora(isoString) {
 }
 
 /**
- * Busca dados da Webmania com cache inteligente
+ * Aceita grupos com children e o formato plano com group.
  */
+export function normalizarComponentes(dados) {
+    const raiz = Array.isArray(dados) ? dados : dados?.components;
+    if (!Array.isArray(raiz)) throw new Error('Formato de components.json inválido');
+    const resultado = [];
+    function visitar(itens, grupo) {
+        for (const item of itens) {
+            if (!item || typeof item !== 'object') continue;
+            if (item.isParent || item.children?.length) {
+                visitar(item.children || [], { id: item.id, name: item.name });
+            } else {
+                resultado.push({ ...item, group: item.group || grupo });
+            }
+        }
+    }
+    visitar(raiz);
+    return resultado;
+}
+
+function metadadosConsulta(dados) {
+    return {
+        cached: dados.cached,
+        atualizadoEm: dados.atualizadoEm,
+        idadeCacheSegundos: dados.idadeCacheSegundos,
+        dadosDesatualizados: dados.dadosDesatualizados || false,
+        ...(dados.aviso ? { aviso: dados.aviso } : {})
+    };
+}
+
+/** Busca dados da Webmania com cache de 60 segundos. */
 export async function obterDadosWebmania(forceRefresh = false) {
     const agora = Date.now();
     if (!forceRefresh && cacheDados.summary && cacheDados.components && (agora - cacheDados.timestamp < CACHE_TTL_MS)) {
@@ -126,6 +167,7 @@ export async function obterDadosWebmania(forceRefresh = false) {
             summary: cacheDados.summary,
             components: cacheDados.components,
             cached: true,
+            atualizadoEm: new Date(cacheDados.timestamp).toISOString(),
             idadeCacheSegundos: Math.round((agora - cacheDados.timestamp) / 1000)
         };
     }
@@ -137,8 +179,8 @@ export async function obterDadosWebmania(forceRefresh = false) {
         };
 
         const [resSummary, resComponents] = await Promise.all([
-            fetch(SUMMARY_URL, { headers }),
-            fetch(COMPONENTS_URL, { headers })
+            fetch(SUMMARY_URL, { headers, signal: AbortSignal.timeout(10000) }),
+            fetch(COMPONENTS_URL, { headers, signal: AbortSignal.timeout(10000) })
         ]);
 
         if (!resSummary.ok) throw new Error(`Falha ao obter summary.json: HTTP ${resSummary.status}`);
@@ -146,7 +188,7 @@ export async function obterDadosWebmania(forceRefresh = false) {
 
         const summary = await resSummary.json();
         const componentsData = await resComponents.json();
-        const components = Array.isArray(componentsData) ? componentsData : (componentsData.components || []);
+        const components = normalizarComponentes(componentsData);
 
         cacheDados = {
             summary,
@@ -158,6 +200,7 @@ export async function obterDadosWebmania(forceRefresh = false) {
             summary,
             components,
             cached: false,
+            atualizadoEm: new Date(agora).toISOString(),
             idadeCacheSegundos: 0
         };
     } catch (err) {
@@ -168,6 +211,9 @@ export async function obterDadosWebmania(forceRefresh = false) {
                 summary: cacheDados.summary,
                 components: cacheDados.components,
                 cached: true,
+                atualizadoEm: new Date(cacheDados.timestamp).toISOString(),
+                idadeCacheSegundos: Math.round((agora - cacheDados.timestamp) / 1000),
+                dadosDesatualizados: true,
                 aviso: `Dados em cache prévio devido a falha de conexão: ${err.message}`
             };
         }
@@ -210,6 +256,7 @@ export function mapearUfDocumento(uf, docType, components) {
 
     // 2. Autorizador Virtual (a descrição do componente lista as UFs atendidas)
     const matchVirtual = itensDoGrupo.find(c => {
+        if (UFS_VIRTUAIS[docUpper]?.[c.name]?.includes(ufUpper)) return true;
         if (!c.description) return false;
         const ufs = c.description.split(',').map(s => s.trim().toUpperCase());
         return ufs.includes(ufUpper);
@@ -219,7 +266,12 @@ export function mapearUfDocumento(uf, docType, components) {
         const status = formatarStatus(matchVirtual.status);
         const virtualNome = matchVirtual.name === 'SVRS'
             ? 'SEFAZ Virtual do RS (SVRS)'
-            : (matchVirtual.name === 'SVAN' ? 'SEFAZ Virtual Ambiente Nacional (SVAN)' : `SEFAZ Virtual (${matchVirtual.name})`);
+            : (matchVirtual.name === 'SVAN' ? 'SEFAZ Virtual Ambiente Nacional (SVAN)'
+                : (matchVirtual.name === 'SVSP' ? 'SEFAZ Virtual de São Paulo (SVSP)' : `SEFAZ Virtual (${matchVirtual.name})`));
+        const ufsAtendidas = [...new Set([
+            ...(matchVirtual.description || '').split(',').map(s => s.trim()).filter(Boolean),
+            ...(UFS_VIRTUAIS[docUpper]?.[matchVirtual.name] || [])
+        ])];
 
         return {
             uf: ufUpper,
@@ -230,7 +282,7 @@ export function mapearUfDocumento(uf, docType, components) {
             tipoAutorizador: 'VIRTUAL',
             autorizador: matchVirtual.name,
             autorizadorNome: virtualNome,
-            descricao: `Atende: ${matchVirtual.description}`,
+            descricao: `Atende: ${ufsAtendidas.join(', ')}`,
             statusOriginal: matchVirtual.status,
             status: status.codigo,
             statusRotulo: status.rotulo,
@@ -239,8 +291,9 @@ export function mapearUfDocumento(uf, docType, components) {
         };
     }
 
-    // 3. Fallback inteligente (ex: MDF-e atende via SVRS nacional)
-    const fallback = itensDoGrupo.find(c => c.name === 'SVRS') || itensDoGrupo[0];
+    // MDF-e possui ambiente nacional SVRS. Nos demais modelos, não adivinhar
+    // o autorizador quando a fonte não informa a UF atendida.
+    const fallback = docUpper === 'MDFE' && itensDoGrupo.find(c => c.name === 'SVRS');
     if (fallback) {
         const status = formatarStatus(fallback.status);
         return {
@@ -283,19 +336,34 @@ export function mapearUfDocumento(uf, docType, components) {
  * Consulta a Situação Geral dos servidores da SEFAZ
  */
 export async function consultarStatusGeral(forceRefresh = false) {
-    const { summary, components, cached } = await obterDadosWebmania(forceRefresh);
+    const dados = await obterDadosWebmania(forceRefresh);
+    const { summary, components } = dados;
 
-    const statusGlobal = formatarStatus(summary.page?.status);
+    const statusFonte = formatarStatus(summary.page?.status);
     const incidentesAtivos = summary.activeIncidents || [];
     const manutencoesAtivas = summary.activeMaintenances || [];
     const incidentesResolvidosRecentes = (summary.recentlyResolvedIncidents || []).slice(0, 5);
 
     // Contabiliza componentes com problema
-    const componentesComProblema = components.filter(c => c.status && c.status.toUpperCase() !== 'OPERATIONAL');
+    const componentesComProblema = components.filter(c => formatarStatus(c.status).codigo !== 'OPERACIONAL');
+    const coberturaAusente = Object.keys(TIPOS_DOCUMENTO).flatMap(doc =>
+        Object.keys(ESTADOS_BRASIL).map(uf => mapearUfDocumento(uf, doc, components))
+    ).filter(item => item.status === 'DESCONHECIDO').map(({ uf, documento }) => ({ uf, documento }));
+    const dadosCompletos = components.length > 0 && coberturaAusente.length === 0 && !dados.dadosDesatualizados;
+    let statusGlobal = statusFonte;
+    if (statusFonte.codigo === 'OPERACIONAL') {
+        if (componentesComProblema.some(c => formatarStatus(c.status).codigo !== 'DESCONHECIDO') || incidentesAtivos.length || manutencoesAtivas.length) {
+            statusGlobal = formatarStatus('DEGRADED');
+        } else if (!dadosCompletos) {
+            statusGlobal = formatarStatus('UNKNOWN');
+        }
+    }
 
     let resumoTexto = `STATUS GERAL DA SEFAZ (TEMPO REAL):\n`;
     resumoTexto += `${statusGlobal.emoji} Monitor Geral: ${statusGlobal.rotulo} (${summary.page?.name || 'Webmania'})\n`;
-    resumoTexto += `• Atualizado em: ${formatarDataHora(new Date().toISOString())}\n\n`;
+    resumoTexto += `• Dados consultados em: ${formatarDataHora(dados.atualizadoEm)}\n\n`;
+    if (!dadosCompletos) resumoTexto += `Cobertura incompleta ou dados desatualizados. Não é possível confirmar normalidade em todos os estados e documentos.\n\n`;
+    if (dados.aviso) resumoTexto += `${dados.aviso}\n\n`;
 
     if (incidentesAtivos.length > 0) {
         resumoTexto += `ATENÇÃO: Há ${incidentesAtivos.length} incidente(s) ativo(s) no momento:\n`;
@@ -308,7 +376,15 @@ export async function consultarStatusGeral(forceRefresh = false) {
         });
         resumoTexto += `\n`;
     } else {
-        resumoTexto += `Nenhum incidente ativo no momento. Todos os autorizadores monitorados estão respondendo normalmente.\n\n`;
+        resumoTexto += `Nenhum incidente ativo informado pela fonte.\n\n`;
+    }
+
+    if (componentesComProblema.length) {
+        resumoTexto += `Autorizadores com alteração ou status indisponível:\n`;
+        componentesComProblema.forEach(c => {
+            resumoTexto += `• ${c.group?.name || 'Geral'} / ${c.name}: ${formatarStatus(c.status).rotulo}\n`;
+        });
+        resumoTexto += '\n';
     }
 
     if (manutencoesAtivas.length > 0) {
@@ -331,6 +407,9 @@ export async function consultarStatusGeral(forceRefresh = false) {
         statusGeral: statusGlobal.codigo,
         statusGeralRotulo: statusGlobal.rotulo,
         emojiGeral: statusGlobal.emoji,
+        statusFonte: statusFonte.codigo,
+        dadosCompletos,
+        coberturaAusente,
         totalIncidentesAtivos: incidentesAtivos.length,
         incidentesAtivos,
         totalManutencoesAtivas: manutencoesAtivas.length,
@@ -344,7 +423,7 @@ export async function consultarStatusGeral(forceRefresh = false) {
             status: c.status
         })),
         fonte: summary.page?.url || 'https://monitorsefaz.webmaniabr.com',
-        cached
+        ...metadadosConsulta(dados)
     };
 }
 
@@ -359,7 +438,8 @@ export async function consultarStatusUf(uf, tipoDocumento = 'TODOS', forceRefres
         throw new Error(`UF "${uf}" não é uma sigla válida de estado brasileiro. Exemplos válidos: BA, SP, RJ, MG, PR, RS, etc.`);
     }
 
-    const { summary, components, cached } = await obterDadosWebmania(forceRefresh);
+    const dados = await obterDadosWebmania(forceRefresh);
+    const { summary, components } = dados;
     const infoEstado = ESTADOS_BRASIL[ufUpper];
 
     const docsDesejados = (tipoDocumento && tipoDocumento !== 'TODOS')
@@ -380,7 +460,8 @@ export async function consultarStatusUf(uf, tipoDocumento = 'TODOS', forceRefres
     });
 
     // Monta resposta amigável para chat e agentes LLM
-    let temProblema = resultadosDocs.some(r => r.status !== 'OPERACIONAL');
+    const temProblema = resultadosDocs.some(r => !['OPERACIONAL', 'DESCONHECIDO'].includes(r.status));
+    const dadosCompletos = resultadosDocs.every(r => r.status !== 'DESCONHECIDO') && !dados.dadosDesatualizados;
 
     let resumoTexto = `STATUS SEFAZ - ${infoEstado.nome.toUpperCase()} (${ufUpper})\n`;
     resumoTexto += `Região: ${infoEstado.regiao} | Consulta em tempo real\n\n`;
@@ -399,19 +480,22 @@ export async function consultarStatusUf(uf, tipoDocumento = 'TODOS', forceRefres
             }
         });
     } else {
-        resumoTexto += `\nSem incidentes ou manutenções registradas para ${ufUpper} no momento.`;
+        resumoTexto += `\nSem incidentes ativos informados pela fonte para ${ufUpper}.`;
     }
+    if (!dadosCompletos) resumoTexto += '\nConsulta incompleta ou desatualizada; não é possível confirmar normalidade.';
+    if (dados.aviso) resumoTexto += `\n${dados.aviso}`;
 
     return {
         resumoTexto,
         uf: ufUpper,
         estado: infoEstado.nome,
         regiao: infoEstado.regiao,
-        operacional: !temProblema,
+        operacional: temProblema ? false : (dadosCompletos ? true : null),
+        dadosCompletos,
         documentos: resultadosDocs,
         incidentesAtivosUf: incidentesRelacionados,
         totalIncidentesUf: incidentesRelacionados.length,
-        cached
+        ...metadadosConsulta(dados)
     };
 }
 
@@ -419,7 +503,8 @@ export async function consultarStatusUf(uf, tipoDocumento = 'TODOS', forceRefres
  * Consulta Incidentes e Manutenções
  */
 export async function consultarIncidentes(apenasAtivos = true, forceRefresh = false) {
-    const { summary, cached } = await obterDadosWebmania(forceRefresh);
+    const dados = await obterDadosWebmania(forceRefresh);
+    const { summary } = dados;
 
     const ativos = summary.activeIncidents || [];
     const manutencoes = summary.activeMaintenances || [];
@@ -428,7 +513,7 @@ export async function consultarIncidentes(apenasAtivos = true, forceRefresh = fa
     let resumoTexto = `MONITOR SEFAZ - INCIDENTES E MANUTENÇÕES:\n\n`;
 
     if (ativos.length === 0) {
-        resumoTexto += `Não há nenhum incidente ativo no momento. Todos os autorizadores estão estáveis.\n\n`;
+        resumoTexto += `Não há incidente ativo informado pela fonte. Isso não confirma a disponibilidade de cada autorizador.\n\n`;
     } else {
         resumoTexto += `Incidentes em andamento (${ativos.length}):\n`;
         ativos.forEach(inc => {
@@ -457,13 +542,14 @@ export async function consultarIncidentes(apenasAtivos = true, forceRefresh = fa
         });
     }
 
+    if (dados.aviso) resumoTexto += `\n${dados.aviso}`;
     return {
         resumoTexto,
         ativos,
         manutencoes,
         resolvidosRecentes: resolvidos,
         totalAtivos: ativos.length,
-        cached
+        ...metadadosConsulta(dados)
     };
 }
 
@@ -471,7 +557,8 @@ export async function consultarIncidentes(apenasAtivos = true, forceRefresh = fa
  * Lista todos os estados para um determinado tipo de documento
  */
 export async function listarTodosEstados(tipoDocumento = 'NFE', apenasComProblemas = false, forceRefresh = false) {
-    const { components, cached } = await obterDadosWebmania(forceRefresh);
+    const dados = await obterDadosWebmania(forceRefresh);
+    const { components } = dados;
     const ufs = Object.keys(ESTADOS_BRASIL);
 
     let lista = ufs.map(uf => mapearUfDocumento(uf, tipoDocumento, components));
@@ -481,7 +568,7 @@ export async function listarTodosEstados(tipoDocumento = 'NFE', apenasComProblem
     }
 
     let resumoTexto = `STATUS SEFAZ - TODOS OS ESTADOS (${tipoDocumento.toUpperCase()}):\n\n`;
-    if (lista.length === 0 && apenasComProblemas) {
+    if (lista.length === 0 && apenasComProblemas && !dados.dadosDesatualizados) {
         resumoTexto += `100% dos estados estão com status OPERACIONAL para ${tipoDocumento}.\n`;
     } else {
         lista.forEach(item => {
@@ -489,11 +576,12 @@ export async function listarTodosEstados(tipoDocumento = 'NFE', apenasComProblem
         });
     }
 
+    if (dados.aviso) resumoTexto += `\n${dados.aviso}`;
     return {
         resumoTexto,
         tipoDocumento: tipoDocumento.toUpperCase(),
         totalEstados: lista.length,
         estados: lista,
-        cached
+        ...metadadosConsulta(dados)
     };
 }
