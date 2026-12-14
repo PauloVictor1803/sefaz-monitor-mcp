@@ -4,6 +4,7 @@ import { test, afterEach } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import * as service from '../src/services/sefazService.js';
 import { handler } from '../netlify/functions/mcp.js';
+import { lerDisponibilidadeNfe, verificarAutorizadorNfe } from '../src/services/portalNfe.js';
 
 // Snapshot público de 30/11/2026. A suíte não depende da rede.
 const fixture = JSON.parse(await readFile(new URL('./fixtures/webmania-components-2026-11-30.json', import.meta.url)));
@@ -11,9 +12,96 @@ const fetchOriginal = globalThis.fetch;
 const dateOriginal = Date.now;
 afterEach(() => { globalThis.fetch = fetchOriginal; Date.now = dateOriginal; });
 async function preparar(components = fixture, summary = { page: { status: 'UP' } }) {
-    globalThis.fetch = async url => ({ ok: true, json: async () => structuredClone(url.includes('summary') ? summary : components) });
+    globalThis.fetch = async url => {
+        if (url.includes('disponibilidade.aspx')) throw new Error('Portal Nacional indisponível (teste)');
+        return { ok: true, json: async () => structuredClone(url.includes('summary') ? summary : components) };
+    };
     return service.obterDadosWebmania(true);
 }
+
+const semaforo = cor => `<td><img src="imagens/bola_${cor}_P.png" /></td>`;
+const tabelaNfe = `<span>Última Verificação: 14/12/2026 15:35:13</span>
+    <tr><td>BA</td>${semaforo('verde').repeat(5)}<td>-</td>${semaforo('verde').repeat(2)}</tr>
+    <tr><td>SP</td>${semaforo('amarelo').repeat(5)}<td>2</td>${semaforo('verde').repeat(2)}</tr>
+    <tr><td>MG</td>${semaforo('vermelho').repeat(5)}<td>-</td>${semaforo('verde').repeat(2)}</tr>`;
+
+test('lê semáforos e horário do painel público sem tratar dados antigos como atuais', () => {
+    const dados = lerDisponibilidadeNfe(tabelaNfe);
+    assert.equal(dados.verificadoEm, '2026-12-14T18:35:13.000Z');
+    Date.now = () => Date.parse('2026-12-14T18:36:00Z');
+    assert.equal(verificarAutorizadorNfe(dados, 'BA').status, 'OPERACIONAL');
+    assert.equal(verificarAutorizadorNfe(dados, 'SP').status, 'DEGRADADO');
+    assert.equal(verificarAutorizadorNfe(dados, 'MG').status, 'PARCIAL');
+    assert.equal(verificarAutorizadorNfe(dados, 'AM').status, 'DESCONHECIDO');
+    Date.now = () => Date.parse('2026-12-14T18:51:00Z');
+    assert.equal(verificarAutorizadorNfe(dados, 'BA').status, 'DESCONHECIDO');
+    assert.throws(() => lerDisponibilidadeNfe('<html>Erro</html>'), /Horário/);
+});
+
+test('divergência da Bahia aparece nas quatro ferramentas MCP sem repetir a recomendação da Webmania', async () => {
+    Date.now = () => Date.parse('2026-12-14T18:36:00Z');
+    const componentes = structuredClone(fixture);
+    componentes.components[0].children.find(c => c.name === 'BA').status = 'MAJOROUTAGE';
+    await preparar(componentes, { page: { status: 'ONEMAJOROUTAGE' }, activeIncidents: [{
+        name: 'NF-e: Sefaz BA (Offline)',
+        status: 'IDENTIFIED',
+        impact: 'MAJOROUTAGE',
+        started: '2026-12-14T12:35:38.000Z',
+        lastUpdate: { message: 'As notas fiscais devem ser emitidas no ambiente de contingência SVC-RS.' }
+    }] });
+    let consultas = 0;
+    globalThis.fetch = async (url, opcoes) => {
+        consultas++;
+        if (!url.includes('?')) return new Response(null, { status: 302, headers: { 'Set-Cookie': 'AspxAutoDetectCookieSupport=1; path=/' } });
+        assert.equal(opcoes.headers.Cookie, 'AspxAutoDetectCookieSupport=1');
+        return new Response(tabelaNfe);
+    };
+    for (const [name, args, validar] of [
+        ['consultar_status_geral_sefaz', {}, dados => {
+            assert.equal(dados.statusGeral, 'PARCIAL');
+            assert.equal(dados.statusFonteOriginal, 'ONEMAJOROUTAGE');
+            assert.equal(dados.dadosCompletos, true);
+            assert.equal(dados.fontesDivergentes, true);
+        }],
+        ['consultar_status_uf', { uf: 'BA', tipo_documento: 'NFE' }, dados => {
+            assert.equal(dados.operacional, null);
+            assert.equal(dados.documentos[0].status, 'OFFLINE');
+            assert.equal(dados.documentos[0].portalNfe.status, 'OPERACIONAL');
+        }],
+        ['consultar_incidentes_sefaz', {}, dados => assert.equal(dados.ativos[0].fontesDivergentes, true)],
+        ['listar_todos_estados_sefaz', { tipo_documento: 'NFE' },
+            dados => assert.equal(dados.estados.find(c => c.uf === 'BA').fontesDivergentes, true)]
+    ]) {
+        const res = await handler({ httpMethod: 'POST', path: '/mcp', headers: {}, body: JSON.stringify({
+            jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args }
+        }) });
+        const result = JSON.parse(res.body).result;
+        assert(!result.isError);
+        validar(JSON.parse(result.content[1].text));
+        assert.match(result.content[0].text, /Painel público do Portal Nacional/);
+        assert.doesNotMatch(res.body, /devem ser emitidas|SVC-RS/);
+    }
+    assert.equal((await service.consultarStatusUf('BA', 'NFCE')).totalIncidentesUf, 0);
+    assert.equal(consultas, 2);
+});
+
+test('reconhece os estados agregados documentados da Instatus', async () => {
+    for (const [origem, esperado] of Object.entries({
+        HASISSUES: 'DEGRADADO',
+        ALLMAJOROUTAGE: 'OFFLINE',
+        SOMEMAJOROUTAGE: 'PARCIAL',
+        ONEPARTIALOUTAGE: 'PARCIAL',
+        SOMEMINOROUTAGE: 'PARCIAL',
+        ONEDEGRADEDPERFORMANCE: 'DEGRADADO',
+        SOMEUNDERMAINTENANCE: 'MANUTENCAO',
+        STATUS_NOVO: 'DESCONHECIDO'
+    })) {
+        await preparar(fixture, { page: { status: origem } });
+        const dados = await service.consultarStatusGeral();
+        assert.equal(dados.statusGeral, esperado);
+        assert.equal(dados.dadosCompletos, true);
+    }
+});
 
 test('normaliza os 31 filhos dos quatro grupos e aceita formato plano', () => {
     const flat = service.normalizarComponentes(fixture);
@@ -163,11 +251,21 @@ test('quatro ferramentas MCP e quatro rotas REST retornam serviço corrigido', a
 test('painel distingue dados incompletos, manutenção e monitor indisponível', async () => {
     const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
     const funcao = html.slice(html.indexOf('async function carregarDadosIniciais()'), html.indexOf('function renderizarIncidentes(data)'));
-    for (const [statusGeral, esperado] of [['OPERACIONAL', 'SEFAZ OPERACIONAL'], ['DESCONHECIDO', 'DADOS INCOMPLETOS'], ['MANUTENCAO', 'SEFAZ EM MANUTENÇÃO'], ['OFFLINE', 'SEFAZ OFFLINE'], [null, 'MONITOR INDISPONÍVEL']]) {
+    for (const [statusGeral, esperado, dadosCompletos = true, fontesDivergentes = false] of [
+        ['OPERACIONAL', 'SEFAZ OPERACIONAL'],
+        ['DESCONHECIDO', 'DADOS INCOMPLETOS', false],
+        ['DESCONHECIDO', 'STATUS NÃO IDENTIFICADO'],
+        ['PARCIAL', 'FONTES DIVERGENTES', true, true],
+        ['MANUTENCAO', 'SEFAZ EM MANUTENÇÃO'],
+        ['OFFLINE', 'SEFAZ OFFLINE'],
+        [null, 'MONITOR INDISPONÍVEL']
+    ]) {
         const elementos = {};
         await runInNewContext(funcao + '; carregarDadosIniciais();', {
             document: { getElementById: id => elementos[id] ||= { style: {} } },
-            fetch: async () => ({ ok: statusGeral !== null, json: async () => ({ statusGeral, statusGeralRotulo: statusGeral, atualizadoEm: '2026-11-30T12:00:00Z' }) }),
+            fetch: async () => ({ ok: statusGeral !== null, json: async () => ({
+                statusGeral, dadosCompletos, fontesDivergentes, statusGeralRotulo: statusGeral, atualizadoEm: '2026-11-30T12:00:00Z'
+            }) }),
             renderizarIncidentes() {}, carregarEstados: async () => {}, console: { error() {} }
         });
         assert.equal(elementos.headerStatusText.innerText, esperado);

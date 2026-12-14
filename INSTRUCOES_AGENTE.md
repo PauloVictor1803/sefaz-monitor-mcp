@@ -110,11 +110,10 @@ Passo 1: Identificar o Estado (UF) e o Modelo de Documento (NF-e, NFC-e, etc.)
    │
 Passo 2: Invocar a ferramenta 'consultar_status_uf'
    │
-   ├─► SEFAZ / AUTORIZADOR COM FALHA OU INSTABILIDADE:
-   │     • Esclarecer que a falha é no servidor do Fisco (SEFAZ estadual ou SVRS/SVAN)
-   │     • Tranquilizar o usuário: não é falha do software e nem da máquina local
-   │     • Orientar sobre Emissão em Contingência (Offline / SVC)
-   │     • Recomendar aguardar e evitar reenvios desordenados
+   ├─► ALERTA DA WEBMANIA OU DIVERGÊNCIA ENTRE AS FONTES
+   │     • Informar as fontes e seus horários
+   │     • Para NF-e, ler portalNfe e fontesDivergentes
+   │     • Confirmar a ativação oficial da SVC antes de orientar seu uso
    │
    └─► SEFAZ 100% OPERACIONAL:
          • Orientar checklist local:
@@ -126,11 +125,11 @@ Passo 2: Invocar a ferramenta 'consultar_status_uf'
 
 ### Detalhamento das Ações de Resolução:
 
-#### Cenário A: A SEFAZ do Estado está com Queda ou Instabilidade
-1. **Comunicação Clara e Empática:** Explique imediatamente que o autorizador responsável pela UF (ou o autorizador virtual correspondente, como SVRS) está enfrentando instabilidade oficial.
+#### Cenário A: Alerta ou falha no autorizador
+1. Informe o que cada fonte registrou e quando. O campo `portalNfe` traz a leitura do painel público para NF-e. Quando `fontesDivergentes` for verdadeiro ou a leitura oficial estiver indisponível, trate o caso como inconclusivo. Um alerta isolado da Webmania não confirma queda nem indica contingência.
 2. **Uso de Contingência:**
    - **Para NFC-e (Varejo):** Orientar a emissão em **Contingência Offline**. O PDV gera a nota localmente, imprime o DANFE NFC-e para o consumidor e transmite o lote à SEFAZ assim que a conexão for reestabelecida (dentro do prazo legal do estado, usualmente até o primeiro dia útil subsequente).
-   - **Para NF-e:** Avaliar se o sistema está configurado para **SVC (SEFAZ Virtual de Contingência)**: SVC-AN ou SVC-RS, de acordo com a legislação do estado emitente.
+   - **Para NF-e:** Confirme a ativação oficial da SVC aplicável à UF antes de orientar seu uso.
 3. **Prevenção de Erros Adicionais:** Avisar o operador para não cancelar repetidamente nem reenviar notas em loop enquanto a SEFAZ estiver com fila ou tempo de resposta elevado, pois isso pode ocasionar rejeição por duplicidade ou lentidão no banco local.
 
 #### Cenário B: A SEFAZ do Estado está Operacional (Sem Queda)

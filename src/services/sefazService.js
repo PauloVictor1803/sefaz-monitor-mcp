@@ -4,6 +4,8 @@
  * https://monitorsefaz.webmaniabr.com
  */
 
+import { obterDisponibilidadeNfe, verificarAutorizadorNfe } from './portalNfe.js';
+
 const SUMMARY_URL = 'https://monitorsefaz.webmaniabr.com/v3/summary.json';
 const COMPONENTS_URL = 'https://monitorsefaz.webmaniabr.com/v3/components.json';
 
@@ -109,6 +111,85 @@ export function formatarStatus(statusRaw) {
         default:
             return { codigo: 'DESCONHECIDO', rotulo: 'Não identificado', emoji: '⚪', classe: 'unknown' };
     }
+}
+
+// A API v3 usa estados de página diferentes dos estados de cada componente.
+// https://monitorsefaz.webmaniabr.com/public-api | https://instatus.com/help/api
+const STATUS_PAGINA_INSTATUS = new Map(Object.entries({
+    HASISSUES: 'DEGRADED',
+    ALLUNDERMAINTENANCE: 'MAINTENANCE',
+    SOMEUNDERMAINTENANCE: 'MAINTENANCE',
+    ONEUNDERMAINTENANCE: 'MAINTENANCE',
+    ALLDEGRADEDPERFORMANCE: 'DEGRADED',
+    SOMEDEGRADEDPERFORMANCE: 'DEGRADED',
+    ONEDEGRADEDPERFORMANCE: 'DEGRADED',
+    ALLPARTIALOUTAGE: 'PARTIALOUTAGE',
+    SOMEPARTIALOUTAGE: 'PARTIALOUTAGE',
+    ONEPARTIALOUTAGE: 'PARTIALOUTAGE',
+    ALLMINOROUTAGE: 'PARTIALOUTAGE',
+    SOMEMINOROUTAGE: 'PARTIALOUTAGE',
+    ONEMINOROUTAGE: 'PARTIALOUTAGE',
+    ALLMAJOROUTAGE: 'MAJOROUTAGE',
+    SOMEMAJOROUTAGE: 'PARTIALOUTAGE',
+    ONEMAJOROUTAGE: 'PARTIALOUTAGE'
+}));
+
+const ORIENTACAO_ALERTA = 'Um alerta da Webmania isolado não confirma indisponibilidade nem indica uso de contingência.';
+
+function autorizadorDoIncidenteNfe(incidente) {
+    return /^NF-e:\s*(?:SEFAZ\s+)?(SVRS|SVAN|[A-Z]{2})\b/i.exec(incidente.name || '')?.[1].toUpperCase();
+}
+
+function verificarNfe(dadosPortal, autorizador, statusWebmania) {
+    const portalNfe = verificarAutorizadorNfe(dadosPortal, autorizador);
+    const fontesDivergentes = portalNfe.status !== 'DESCONHECIDO'
+        && ['OFFLINE', 'PARCIAL', 'DEGRADADO'].includes(statusWebmania)
+        && portalNfe.status !== statusWebmania;
+    return { portalNfe, fontesDivergentes };
+}
+
+function detalharAlertas(incidentes, dadosPortal) {
+    return incidentes.map(({ lastUpdate, ...incidente }) => {
+        const autorizador = autorizadorDoIncidenteNfe(incidente);
+        return {
+            ...incidente,
+            fonte: 'Webmania',
+            ultimaAtualizacaoEm: lastUpdate?.createdAt || incidente.updatedAt || null,
+            ...(autorizador ? verificarNfe(dadosPortal, autorizador, formatarStatus(incidente.impact).codigo) : {})
+        };
+    });
+}
+
+function resumoPortal({ portalNfe, fontesDivergentes }) {
+    if (!portalNfe) return '';
+    if (portalNfe.status === 'DESCONHECIDO') return 'Painel público do Portal Nacional da NF-e: verificação recente indisponível.';
+    const rotulo = {
+        OPERACIONAL: 'Operacional',
+        DEGRADADO: 'Indicador amarelo',
+        PARCIAL: 'Indisponibilidade em parte dos serviços',
+        OFFLINE: 'Fora do ar'
+    }[portalNfe.status];
+    return `Painel público do Portal Nacional da NF-e (${portalNfe.autorizador}): ${rotulo}, verificado em ${formatarDataHora(portalNfe.verificadoEm)}.${fontesDivergentes ? ' Fontes divergentes.' : ''}`;
+}
+
+function resumoAlerta(incidente) {
+    const detalhes = resumoPortal(incidente);
+    return `• Alerta da Webmania: ${incidente.name} (${incidente.status}; início em ${formatarDataHora(incidente.started)}; última atualização em ${formatarDataHora(incidente.ultimaAtualizacaoEm)}).\n${detalhes ? `  ${detalhes}\n` : ''}`;
+}
+
+async function detalharDocumentos(documentos, incidentes) {
+    const alertasNfe = new Map(incidentes.filter(autorizadorDoIncidenteNfe)
+        .map(incidente => [autorizadorDoIncidenteNfe(incidente), formatarStatus(incidente.impact).codigo]));
+    const precisaVerificar = doc => doc.documento === 'NFE' && doc.componenteId
+        && (['OFFLINE', 'PARCIAL', 'DEGRADADO'].includes(doc.status) || alertasNfe.has(doc.autorizador.replace(/^SEFAZ-/, '')));
+    if (!documentos.some(precisaVerificar)) return documentos;
+    const dadosPortal = await obterDisponibilidadeNfe();
+    return documentos.map(doc => {
+        if (!precisaVerificar(doc)) return doc;
+        const autorizador = doc.autorizador.replace(/^SEFAZ-/, '');
+        const impacto = doc.status === 'OPERACIONAL' ? alertasNfe.get(autorizador) : doc.status;
+        return { ...doc, ...verificarNfe(dadosPortal, autorizador, impacto) };
+    });
 }
 
 /**
@@ -339,13 +420,21 @@ export async function consultarStatusGeral(forceRefresh = false) {
     const dados = await obterDadosWebmania(forceRefresh);
     const { summary, components } = dados;
 
-    const statusFonte = formatarStatus(summary.page?.status);
-    const incidentesAtivos = summary.activeIncidents || [];
+    const statusFonteOriginal = summary.page?.status || null;
+    const statusFonte = formatarStatus(STATUS_PAGINA_INSTATUS.get(statusFonteOriginal) || statusFonteOriginal);
+    const alertas = summary.activeIncidents || [];
     const manutencoesAtivas = summary.activeMaintenances || [];
     const incidentesResolvidosRecentes = (summary.recentlyResolvedIncidents || []).slice(0, 5);
 
     // Contabiliza componentes com problema
     const componentesComProblema = components.filter(c => formatarStatus(c.status).codigo !== 'OPERACIONAL');
+    const problemasNfe = componentesComProblema.filter(c => c.group?.name === TIPOS_DOCUMENTO.NFE.grupoWebmania
+        && ['OFFLINE', 'PARCIAL', 'DEGRADADO'].includes(formatarStatus(c.status).codigo));
+    const dadosPortal = problemasNfe.length || alertas.some(autorizadorDoIncidenteNfe)
+        ? await obterDisponibilidadeNfe() : null;
+    const incidentesAtivos = detalharAlertas(alertas, dadosPortal);
+    const comparacoesNfe = new Map(problemasNfe.map(c => [c.id, verificarNfe(dadosPortal, c.name, formatarStatus(c.status).codigo)]));
+    const fontesDivergentes = [...incidentesAtivos, ...comparacoesNfe.values()].some(item => item.fontesDivergentes);
     const coberturaAusente = Object.keys(TIPOS_DOCUMENTO).flatMap(doc =>
         Object.keys(ESTADOS_BRASIL).map(uf => mapearUfDocumento(uf, doc, components))
     ).filter(item => item.status === 'DESCONHECIDO').map(({ uf, documento }) => ({ uf, documento }));
@@ -360,29 +449,26 @@ export async function consultarStatusGeral(forceRefresh = false) {
     }
 
     let resumoTexto = `STATUS GERAL DA SEFAZ (TEMPO REAL):\n`;
-    resumoTexto += `${statusGlobal.emoji} Monitor Geral: ${statusGlobal.rotulo} (${summary.page?.name || 'Webmania'})\n`;
+    resumoTexto += `${statusGlobal.emoji} Status global segundo a Webmania: ${statusGlobal.rotulo}\n`;
+    if (fontesDivergentes) resumoTexto += 'Há divergência na NF-e entre a Webmania e o painel público do Portal Nacional.\n';
     resumoTexto += `• Dados consultados em: ${formatarDataHora(dados.atualizadoEm)}\n\n`;
     if (!dadosCompletos) resumoTexto += `Cobertura incompleta ou dados desatualizados. Não é possível confirmar normalidade em todos os estados e documentos.\n\n`;
     if (dados.aviso) resumoTexto += `${dados.aviso}\n\n`;
 
     if (incidentesAtivos.length > 0) {
-        resumoTexto += `ATENÇÃO: Há ${incidentesAtivos.length} incidente(s) ativo(s) no momento:\n`;
-        incidentesAtivos.forEach(inc => {
-            const impacto = formatarStatus(inc.impact);
-            resumoTexto += `  ${impacto.emoji} ${inc.name} (Início: ${formatarDataHora(inc.started)})\n`;
-            if (inc.lastUpdate?.message) {
-                resumoTexto += `    Atualização: ${inc.lastUpdate.message}\n`;
-            }
-        });
-        resumoTexto += `\n`;
+        resumoTexto += `Alertas ativos da Webmania: ${incidentesAtivos.length}\n`;
+        resumoTexto += incidentesAtivos.map(resumoAlerta).join('');
+        resumoTexto += `${ORIENTACAO_ALERTA}\n\n`;
     } else {
         resumoTexto += `Nenhum incidente ativo informado pela fonte.\n\n`;
     }
 
     if (componentesComProblema.length) {
-        resumoTexto += `Autorizadores com alteração ou status indisponível:\n`;
+        resumoTexto += `Autorizadores com alteração ou status indisponível na Webmania:\n`;
         componentesComProblema.forEach(c => {
             resumoTexto += `• ${c.group?.name || 'Geral'} / ${c.name}: ${formatarStatus(c.status).rotulo}\n`;
+            const comparacao = comparacoesNfe.get(c.id);
+            if (comparacao) resumoTexto += `  ${resumoPortal(comparacao)}\n`;
         });
         resumoTexto += '\n';
     }
@@ -408,6 +494,8 @@ export async function consultarStatusGeral(forceRefresh = false) {
         statusGeralRotulo: statusGlobal.rotulo,
         emojiGeral: statusGlobal.emoji,
         statusFonte: statusFonte.codigo,
+        statusFonteOriginal,
+        fontesDivergentes,
         dadosCompletos,
         coberturaAusente,
         totalIncidentesAtivos: incidentesAtivos.length,
@@ -420,7 +508,8 @@ export async function consultarStatusGeral(forceRefresh = false) {
             id: c.id,
             nome: c.name,
             grupo: c.group?.name || 'Geral',
-            status: c.status
+            status: c.status,
+            ...comparacoesNfe.get(c.id)
         })),
         fonte: summary.page?.url || 'https://monitorsefaz.webmaniabr.com',
         ...metadadosConsulta(dados)
@@ -446,11 +535,14 @@ export async function consultarStatusUf(uf, tipoDocumento = 'TODOS', forceRefres
         ? [tipoDocumento.toUpperCase()]
         : ['NFE', 'NFCE', 'CTE', 'MDFE'];
 
-    const resultadosDocs = docsDesejados.map(doc => mapearUfDocumento(ufUpper, doc, components));
+    const documentos = docsDesejados.map(doc => mapearUfDocumento(ufUpper, doc, components));
 
     // Verifica se algum incidente ativo menciona esta UF ou os autorizadores envolvidos
-    const nomesAutorizadores = new Set(resultadosDocs.map(r => r.autorizador.toUpperCase()));
-    const incidentesRelacionados = (summary.activeIncidents || []).filter(inc => {
+    const nomesAutorizadores = new Set(documentos.map(r => r.autorizador.toUpperCase()));
+    const alertas = (summary.activeIncidents || []).filter(inc => {
+        const autorizadorNfe = autorizadorDoIncidenteNfe(inc);
+        if (autorizadorNfe) return documentos.some(doc =>
+            doc.documento === 'NFE' && doc.autorizador.replace(/^SEFAZ-/, '') === autorizadorNfe);
         const nomeInc = (inc.name || '').toUpperCase();
         if (nomeInc.includes(ufUpper)) return true;
         for (const auth of nomesAutorizadores) {
@@ -458,6 +550,10 @@ export async function consultarStatusUf(uf, tipoDocumento = 'TODOS', forceRefres
         }
         return false;
     });
+    const resultadosDocs = await detalharDocumentos(documentos, alertas);
+    const dadosPortal = alertas.some(autorizadorDoIncidenteNfe) ? await obterDisponibilidadeNfe() : null;
+    const incidentesRelacionados = detalharAlertas(alertas, dadosPortal);
+    const fontesDivergentes = [...resultadosDocs, ...incidentesRelacionados].some(item => item.fontesDivergentes);
 
     // Monta resposta amigável para chat e agentes LLM
     const temProblema = resultadosDocs.some(r => !['OPERACIONAL', 'DESCONHECIDO'].includes(r.status));
@@ -467,18 +563,15 @@ export async function consultarStatusUf(uf, tipoDocumento = 'TODOS', forceRefres
     resumoTexto += `Região: ${infoEstado.regiao} | Consulta em tempo real\n\n`;
 
     resultadosDocs.forEach(r => {
-        resumoTexto += `${r.emoji} ${r.documento}: ${r.statusRotulo}\n`;
+        resumoTexto += `${r.emoji} ${r.documento} segundo a Webmania: ${r.statusRotulo}\n`;
         resumoTexto += `   Autorizador: ${r.autorizadorNome}\n`;
+        if (r.portalNfe) resumoTexto += `   ${resumoPortal(r)}\n`;
     });
 
     if (incidentesRelacionados.length > 0) {
-        resumoTexto += `\nALERTA DE INCIDENTE ATIVO NA SEFAZ (${ufUpper}):\n`;
-        incidentesRelacionados.forEach(inc => {
-            resumoTexto += `• ${inc.name} (Início: ${formatarDataHora(inc.started)})\n`;
-            if (inc.lastUpdate?.message) {
-                resumoTexto += `  Detalhe: ${inc.lastUpdate.message}\n`;
-            }
-        });
+        resumoTexto += `\nAlertas ativos da Webmania para ${ufUpper}:\n`;
+        resumoTexto += incidentesRelacionados.map(resumoAlerta).join('');
+        resumoTexto += `${ORIENTACAO_ALERTA}\n`;
     } else {
         resumoTexto += `\nSem incidentes ativos informados pela fonte para ${ufUpper}.`;
     }
@@ -490,7 +583,8 @@ export async function consultarStatusUf(uf, tipoDocumento = 'TODOS', forceRefres
         uf: ufUpper,
         estado: infoEstado.nome,
         regiao: infoEstado.regiao,
-        operacional: temProblema ? false : (dadosCompletos ? true : null),
+        operacional: fontesDivergentes ? null : (temProblema ? false : (dadosCompletos ? true : null)),
+        fontesDivergentes,
         dadosCompletos,
         documentos: resultadosDocs,
         incidentesAtivosUf: incidentesRelacionados,
@@ -506,7 +600,9 @@ export async function consultarIncidentes(apenasAtivos = true, forceRefresh = fa
     const dados = await obterDadosWebmania(forceRefresh);
     const { summary } = dados;
 
-    const ativos = summary.activeIncidents || [];
+    const alertas = summary.activeIncidents || [];
+    const dadosPortal = alertas.some(autorizadorDoIncidenteNfe) ? await obterDisponibilidadeNfe() : null;
+    const ativos = detalharAlertas(alertas, dadosPortal);
     const manutencoes = summary.activeMaintenances || [];
     const resolvidos = summary.recentlyResolvedIncidents || [];
 
@@ -515,16 +611,9 @@ export async function consultarIncidentes(apenasAtivos = true, forceRefresh = fa
     if (ativos.length === 0) {
         resumoTexto += `Não há incidente ativo informado pela fonte. Isso não confirma a disponibilidade de cada autorizador.\n\n`;
     } else {
-        resumoTexto += `Incidentes em andamento (${ativos.length}):\n`;
-        ativos.forEach(inc => {
-            const impacto = formatarStatus(inc.impact);
-            resumoTexto += `• [${impacto.codigo}] ${inc.name}\n`;
-            resumoTexto += `  Status: ${inc.status} | Início: ${formatarDataHora(inc.started)}\n`;
-            if (inc.lastUpdate?.message) {
-                resumoTexto += `  Última atualização: ${inc.lastUpdate.message}\n`;
-            }
-        });
-        resumoTexto += `\n`;
+        resumoTexto += `Alertas ativos da Webmania (${ativos.length}):\n`;
+        resumoTexto += ativos.map(resumoAlerta).join('');
+        resumoTexto += `${ORIENTACAO_ALERTA}\n\n`;
     }
 
     if (manutencoes.length > 0) {
@@ -558,13 +647,14 @@ export async function consultarIncidentes(apenasAtivos = true, forceRefresh = fa
  */
 export async function listarTodosEstados(tipoDocumento = 'NFE', apenasComProblemas = false, forceRefresh = false) {
     const dados = await obterDadosWebmania(forceRefresh);
-    const { components } = dados;
+    const { summary, components } = dados;
     const ufs = Object.keys(ESTADOS_BRASIL);
 
-    let lista = ufs.map(uf => mapearUfDocumento(uf, tipoDocumento, components));
+    const documentos = ufs.map(uf => mapearUfDocumento(uf, tipoDocumento, components));
+    let lista = await detalharDocumentos(documentos, summary.activeIncidents || []);
 
     if (apenasComProblemas) {
-        lista = lista.filter(item => item.status !== 'OPERACIONAL');
+        lista = lista.filter(item => item.status !== 'OPERACIONAL' || item.portalNfe);
     }
 
     let resumoTexto = `STATUS SEFAZ - TODOS OS ESTADOS (${tipoDocumento.toUpperCase()}):\n\n`;
@@ -572,7 +662,8 @@ export async function listarTodosEstados(tipoDocumento = 'NFE', apenasComProblem
         resumoTexto += `100% dos estados estão com status OPERACIONAL para ${tipoDocumento}.\n`;
     } else {
         lista.forEach(item => {
-            resumoTexto += `${item.emoji} [${item.uf}] ${item.estado}: ${item.statusRotulo} (${item.autorizador})\n`;
+            resumoTexto += `${item.emoji} [${item.uf}] ${item.estado} segundo a Webmania: ${item.statusRotulo} (${item.autorizador})\n`;
+            if (item.portalNfe) resumoTexto += `  ${resumoPortal(item)}\n`;
         });
     }
 

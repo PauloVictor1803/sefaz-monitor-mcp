@@ -957,7 +957,7 @@
                 </div>
                 <div class="metric-details">
                     <div class="metric-val" id="metricStatusGlobal">Consultando</div>
-                    <div class="metric-label">Status Global</div>
+                    <div class="metric-label">Status Global · Webmania</div>
                 </div>
             </div>
 
@@ -1406,19 +1406,25 @@
                 const isUnknown = data.statusGeral === 'DESCONHECIDO';
                 const elStatus = document.getElementById('metricStatusGlobal');
                 elStatus.innerText = isOp ? 'OPERACIONAL' : data.statusGeralRotulo;
-                elStatus.style.color = isOp ? '#34d399' : (isUnknown ? '#fbbf24' : '#f87171');
+                elStatus.style.color = isOp ? '#34d399' : (data.statusGeral === 'OFFLINE' ? '#f87171' : '#fbbf24');
 
                 document.getElementById('metricIncidentesAtivos').innerText = data.totalIncidentesAtivos;
 
                 const headerBadge = document.getElementById('headerStatusBadge');
                 const headerText = document.getElementById('headerStatusText');
 
-                if (isOp) {
+                if (data.fontesDivergentes) {
+                    headerBadge.className = 'status-badge-static warning';
+                    headerText.innerText = 'FONTES DIVERGENTES';
+                } else if (data.dadosCompletos === false) {
+                    headerBadge.className = 'status-badge-static warning';
+                    headerText.innerText = 'DADOS INCOMPLETOS';
+                } else if (isOp) {
                     headerBadge.className = 'status-badge-static';
                     headerText.innerText = 'SEFAZ OPERACIONAL';
                 } else if (isUnknown) {
                     headerBadge.className = 'status-badge-static warning';
-                    headerText.innerText = 'DADOS INCOMPLETOS';
+                    headerText.innerText = 'STATUS NÃO IDENTIFICADO';
                 } else if (data.statusGeral === 'MANUTENCAO') {
                     headerBadge.className = 'status-badge-static warning';
                     headerText.innerText = 'SEFAZ EM MANUTENÇÃO';
@@ -1445,6 +1451,30 @@
             }
         }
 
+        function formatarDataPainel(data) {
+            return new Date(data).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+        }
+
+        function escaparTexto(texto) {
+            return String(texto ?? '').replace(/[&<>"']/g, c => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            })[c]);
+        }
+
+        function situacaoPortal(item) {
+            if (!item.portalNfe) return '';
+            const rotulo = {
+                OPERACIONAL: 'Operacional',
+                DEGRADADO: 'Indicador amarelo',
+                PARCIAL: 'Indisponibilidade em parte dos serviços',
+                OFFLINE: 'Fora do ar'
+            }[item.portalNfe.status];
+            const situacao = rotulo
+                ? `${rotulo} (${formatarDataPainel(item.portalNfe.verificadoEm)})`
+                : 'Verificação recente indisponível';
+            return `<div class="incident-time">Painel público do Portal Nacional da NF-e · ${situacao}${item.fontesDivergentes ? ' · Fontes divergentes' : ''}</div>`;
+        }
+
         function renderizarIncidentes(data) {
             const container = document.getElementById('incidentsContainer');
             container.innerHTML = '';
@@ -1462,8 +1492,7 @@
                             </svg>
                         </span>
                         <div>
-                            <div class="incident-title" style="color: #34d399;">Todos os serviços operando normalmente</div>
-                            <div class="incident-time">Nenhum autorizador monitorado apresenta indisponibilidade no momento.</div>
+                            <div class="incident-title">Nenhum alerta ativo informado pela Webmania</div>
                         </div>
                     </div>
                 `;
@@ -1481,9 +1510,11 @@
                             </svg>
                         </span>
                         <div>
-                            <div class="incident-title">${inc.name}</div>
-                            <div class="incident-time">Iniciado em: ${new Date(inc.started).toLocaleString('pt-BR')} | Status: ${inc.status}</div>
-                            ${inc.lastUpdate?.message ? `<div style="font-size: 0.82rem; color: #cbd5e1; margin-top: 3px;">${inc.lastUpdate.message}</div>` : ''}
+                            <div class="incident-title">Alerta da Webmania · ${escaparTexto(inc.name)}</div>
+                            <div class="incident-time">Início ${formatarDataPainel(inc.started)} · ${escaparTexto(inc.status)}
+                                ${inc.ultimaAtualizacaoEm ? ` · Atualizado em ${formatarDataPainel(inc.ultimaAtualizacaoEm)}` : ''}</div>
+                            ${situacaoPortal(inc)}
+                            <div class="incident-time">O alerta isolado não indica uso de contingência.</div>
                         </div>
                     </div>
                 `;
@@ -1499,8 +1530,8 @@
                             </svg>
                         </span>
                         <div>
-                            <div class="incident-title">${inc.name} (Resolvido)</div>
-                            <div class="incident-time">Resolvido em: ${new Date(inc.resolved).toLocaleString('pt-BR')} (Início: ${new Date(inc.started).toLocaleTimeString('pt-BR')})</div>
+                            <div class="incident-title">Webmania · ${escaparTexto(inc.name)} (Resolvido)</div>
+                            <div class="incident-time">Resolvido em ${formatarDataPainel(inc.resolved)} · Início em ${formatarDataPainel(inc.started)}</div>
                         </div>
                     </div>
                 `;
@@ -1543,20 +1574,21 @@
 
             filtrados.forEach(e => {
                 const isUp = e.status === 'OPERACIONAL';
-                const pillClass = isUp ? 'up' : 'down';
-                const pillLabel = isUp ? 'Operacional' : e.statusRotulo;
+                const pillClass = e.fontesDivergentes ? 'warning' : (isUp ? 'up' : (e.status === 'OFFLINE' ? 'down' : 'warning'));
+                const pillLabel = e.fontesDivergentes ? 'Fontes divergentes' : e.statusRotulo;
 
                 grid.innerHTML += `
                     <div class="state-card" onclick="testarUf('${e.uf}')" style="cursor: pointer;" title="Clique para testar ${e.uf}">
                         <div class="state-head">
                             <span class="state-uf-badge">${e.uf}</span>
                             <span class="status-pill ${pillClass}">
-                                <span>${e.emoji || '🟢'}</span> <span>${pillLabel}</span>
+                                <span>${e.fontesDivergentes ? '⚠️' : e.emoji}</span> <span>${pillLabel}</span>
                             </span>
                         </div>
                         <div>
                             <div class="state-name">${e.estado}</div>
                             <div class="state-region">${e.regiao}</div>
+                            ${e.portalNfe ? `<div class="incident-time">Webmania · ${e.statusRotulo}</div>${situacaoPortal(e)}` : ''}
                         </div>
                         <div class="authorizer-tag">
                             <span>${e.autorizador}</span>
