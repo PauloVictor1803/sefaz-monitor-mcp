@@ -44,6 +44,8 @@ O servidor MCP já faz esse de/para automaticamente e retorna o nome exato do au
 
 Ao receber chamados de operadores ou lojistas sobre "SEFAZ fora do ar" ou "erro na emissão de nota":
 
+Informe a fonte e o horário da observação. Um alerta isolado da Webmania não confirma indisponibilidade nem indica contingência. Para NF-e, verifique os campos `portalNfe` e `fontesDivergentes` e confirme eventual ativação da SVC em fonte oficial.
+
 1. **SEFAZ com Queda ou Instabilidade Confirmada:**
    * Explicar que a falha é no datacenter da Secretaria da Fazenda (ou SVRS/SVAN) e não no computador/sistema do cliente.
    * Para **NFC-e (varejo)**: Orientar a emissão em **Contingência Offline** (impressão do DANFE NFC-e com transmissão posterior).

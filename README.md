@@ -30,6 +30,7 @@ Desenvolvido para conectar agentes autônomos de IA (Claude, ChatGPT, Cursor, Di
 - **Cobertura Completa de Documentos Fiscais:** NF-e (modelo 55), NFC-e (modelo 65), CT-e (modelo 57) e MDF-e (modelo 58).
 - **Deploy Serverless Contínuo:** Configurado no Netlify (`netlify.toml` + `netlify/functions/mcp.js`), com deploy automático a cada commit na branch `main`.
 - **Cache Inteligente:** Cache em memória com TTL de 60 segundos para evitar sobrecarga nas fontes e garantir respostas sub-segundo.
+- **Conferência de alertas de NF-e:** A Webmania fornece o status global e os alertas. Quando há alerta ou alteração de disponibilidade na NF-e, o monitor compara a leitura com o painel público do Portal Nacional e informa a situação e o horário de cada fonte. A leitura do painel público não exige certificado digital. [API pública da Webmania](https://monitorsefaz.webmaniabr.com/public-api) · [Estados da Instatus](https://instatus.com/help/api) · [Portal Nacional](https://www.nfe.fazenda.gov.br/portal/disponibilidade.aspx)
 - **Formatação para Agentes:** As ferramentas retornam resumos em texto objetivo com esferas de status (`🟢 Operacional`, `🟡 Instável`, `🔴 Fora do Ar`) acompanhados do payload JSON estruturado.
 
 ---
@@ -94,8 +95,9 @@ Cole o texto abaixo nas instruções de sistema do seu agente para orientá-lo n
 
 ```text
 Quando o usuário relatar falha, lentidão, rejeição de autorizador indisponível ou perguntar se a SEFAZ está operando, invoque a ferramenta consultar_status_uf informando a UF da empresa e o modelo do documento.
-- Se a SEFAZ estiver com instabilidade ou queda: explique que a falha é no datacenter do Fisco (ou autorizador virtual SVRS/SVAN) e não no software de gestão. Oriente a emissão em Contingência Offline para NFC-e (com transmissão posterior) ou SVC para NF-e.
-- Se a SEFAZ estiver 100% operacional: oriente a checagem de certificado digital A1/A3, liberação de firewall na porta 443, relógio do sistema e código numérico de rejeição da nota.
+- Informe a fonte e o horário da leitura. Para NF-e, use portalNfe e fontesDivergentes para explicar o que o painel público do Portal Nacional registrou.
+- Um alerta isolado da Webmania não confirma queda nem autoriza contingência. Para NF-e, confirme a ativação oficial da SVC aplicável antes de orientar seu uso.
+- Quando a fonte indicar operação normal, use o erro do emissor para orientar a conferência de certificado digital, conexão ou código de rejeição.
 ```
 
 ---
